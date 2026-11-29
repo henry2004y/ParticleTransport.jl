@@ -215,7 +215,7 @@ diffusion
 `sigma2_2d` and `L_2d` may be positive scalars or callables `(x, t) -> val`.
 """
 struct NLGCDiffusion{K <: AbstractSpatialDiffusion, S, L, T <: Real} <:
-       AbstractSpatialDiffusion
+    AbstractSpatialDiffusion
     kappa_para::K
     sigma2_2d::S
     L_2d::L
@@ -295,8 +295,8 @@ end
     promote_type(T, _param_eltype(d.sigma2), _param_eltype(d.Lc))
 @inline _param_eltype(d::NLGCDiffusion{K, S, L, T}) where {K, S, L, T} =
     promote_type(
-        T, _param_eltype(d.kappa_para), _param_eltype(d.sigma2_2d), _param_eltype(d.L_2d)
-    )
+    T, _param_eltype(d.kappa_para), _param_eltype(d.sigma2_2d), _param_eltype(d.L_2d)
+)
 
 # Compile-time traits controlling lazy evaluation in hot SDE kernels.
 @inline _needs_B_jacobian(::ZeroDiffusion) = false

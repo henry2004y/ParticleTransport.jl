@@ -40,7 +40,7 @@ const Adapt = ParticleTransport.Adapt
                     r -> ParticleTransport.diffusion_tensor(qlt_var, B_field, r, p0, 0.0)[i, :], x0
                 )[j, j] for j in 1:3
             )
-            for i in 1:3
+                for i in 1:3
         ]
         @test div_ana ≈ div_fd rtol = 1.0e-10
         @test Adapt.adapt(identity, qlt) == qlt
@@ -68,7 +68,7 @@ end
                     r -> ParticleTransport.diffusion_tensor(nlgc, B_field, r, p0, 0.0)[i, :], x0
                 )[j, j] for j in 1:3
             )
-            for i in 1:3
+                for i in 1:3
         ]
         @test div_ana ≈ div_fd rtol = 1.0e-10
         @test Adapt.adapt(identity, nlgc) == nlgc

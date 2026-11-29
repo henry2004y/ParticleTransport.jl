@@ -24,9 +24,11 @@ using ParticleTransport
 
         # Project displacement onto b_hat and two orthogonal unit vectors
         e1 = SA[2.0, -1.0, 0.0] / sqrt(5.0)
-        e2 = SA[b_hat[2] * e1[3] - b_hat[3] * e1[2],
+        e2 = SA[
+            b_hat[2] * e1[3] - b_hat[3] * e1[2],
             b_hat[3] * e1[1] - b_hat[1] * e1[3],
-            b_hat[1] * e1[2] - b_hat[2] * e1[1]]
+            b_hat[1] * e1[2] - b_hat[2] * e1[1],
+        ]
 
         x_para = [dot(get_position(s.u[end]), b_hat) for s in sim.u]
         x_perp1 = [dot(get_position(s.u[end]), e1) for s in sim.u]
@@ -52,7 +54,7 @@ end
 
         dy = [s.u[end][4] - log(p0) for s in sim.u]
         @test mean(dy) ≈ 3 * D0 * T_end rtol = 0.08
-        @test var(dy) ≈ 2 * D0 * T_end rtol = 0.10
+        @test var(dy) ≈ 2 * D0 * T_end rtol = 0.1
     end
 end
 

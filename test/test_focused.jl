@@ -63,7 +63,7 @@ end
         mu_gl = 1.0 / sqrt(3.0)
         vd_avg = 0.5 * (
             ParticleTransport.focused_magnetic_drift(p_fte.B, x, p, mu_gl, 0.0, p_fte) +
-            ParticleTransport.focused_magnetic_drift(p_fte.B, x, p, -mu_gl, 0.0, p_fte)
+                ParticleTransport.focused_magnetic_drift(p_fte.B, x, p, -mu_gl, 0.0, p_fte)
         )
         @test vd_avg ≈ vd_parker rtol = 1.0e-12
     end
