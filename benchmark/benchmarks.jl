@@ -42,6 +42,22 @@ function _bench_diffusion_iip(du, states, param, t)
     return acc
 end
 
+function _bench_focused_drift_oop(states, param, t)
+    acc = zero(SVector{5, Float64})
+    @inbounds for u in states
+        acc += focused_drift(u, param, t)
+    end
+    return acc
+end
+
+function _bench_focused_diffusion_oop(states, param, t)
+    acc = zero(SMatrix{5, 5, Float64})
+    @inbounds for u in states
+        acc += focused_diffusion(u, param, t)
+    end
+    return acc
+end
+
 function _bench_field_eval(field, xs, t)
     acc = zero(SVector{3, Float64})
     @inbounds for x in xs
@@ -72,7 +88,7 @@ let
             SA[0.5 + 3.0 * rand(rng), -1.5 + 3.0 * rand(rng), 0.5 + 3.0 * rand(rng)],
             0.5 + 2.0 * rand(rng),
         )
-        for _ in 1:n_eval
+            for _ in 1:n_eval
     ]
     states_3d_vec = [collect(u) for u in states_3d]
 
@@ -137,6 +153,72 @@ let
         @benchmarkable _bench_drift_iip($du_vec, $states_3d_vec, $param_3d, 0.0)
     kernels["parker_diffusion_inplace"] =
         @benchmarkable _bench_diffusion_iip($du_mat, $states_3d_vec, $param_3d, 0.0)
+
+    param_alfven = prepare(;
+        u = u_3d,
+        B = B_grad,
+        kappa = PowerLawDiffusion(; kappa0 = 1.0, alpha = 1.0, beta = 0.5, eta = 0.1),
+        dpp = AlfvenWaveMomentumDiffusion(; vA = 0.2),
+        q = 1.0,
+        m = 1.0,
+        c = Inf,
+        dims = 3,
+        drift = true,
+    )
+    kernels["parker_drift_3d_alfven"] =
+        @benchmarkable _bench_drift_oop($states_3d, $param_alfven, 0.0)
+    kernels["parker_diffusion_3d_alfven"] =
+        @benchmarkable _bench_diffusion_oop($states_3d, $param_alfven, 0.0)
+
+    states_5d = [
+        make_state(
+            SA[0.5 + 3.0 * rand(rng), -1.5 + 3.0 * rand(rng), 0.5 + 3.0 * rand(rng)],
+            0.5 + 2.0 * rand(rng),
+            -0.9 + 1.8 * rand(rng),
+        )
+            for _ in 1:n_eval
+    ]
+    states_5d_sph = [
+        make_state(
+            SA[1.0 + 3.0 * rand(rng), 0.3 + 2.5 * rand(rng), 6.0 * rand(rng)],
+            0.5 + 2.0 * rand(rng),
+            -0.9 + 1.8 * rand(rng),
+        )
+            for _ in 1:n_eval
+    ]
+    param_fte_itp = prepare(;
+        u = u_itp,
+        B = B_itp,
+        model = FocusedTransport(),
+        kappa = ConstantDiffusion(1.0, 0.1),
+        dmu = QLTPitchAngleDiffusion(; D0 = 0.2),
+        q = 1.0,
+        m = 1.0,
+        c = Inf,
+        dims = 3,
+        drift = true,
+    )
+    kernels["focused_drift_3d_interpolated"] =
+        @benchmarkable _bench_focused_drift_oop($states_5d, $param_fte_itp, 0.0)
+    kernels["focused_diffusion_3d_interpolated"] =
+        @benchmarkable _bench_focused_diffusion_oop($states_5d, $param_fte_itp, 0.0)
+
+    B_spiral(x) = SA[1.0 / x[1]^2, 0.0, -0.5 * sin(x[2]) / x[1]]
+    param_fte_sph = prepare(;
+        u = u_3d,
+        B = B_spiral,
+        model = FocusedTransport(),
+        coords = SphericalCoordinates(),
+        kappa = ConstantDiffusion(0.4, 0.1),
+        dmu = QLTPitchAngleDiffusion(; D0 = 0.2),
+        q = 1.0,
+        m = 1.0,
+        c = Inf,
+        dims = 3,
+        drift = true,
+    )
+    kernels["focused_drift_3d_spherical"] =
+        @benchmarkable _bench_focused_drift_oop($states_5d_sph, $param_fte_sph, 0.0)
 end
 
 # ---------------------------------------------------------------------------
@@ -163,7 +245,7 @@ let
     pts_1d = [SA[0.5 + 9.0 * rand(rng), 0.0, 0.0] for _ in 1:n_eval]
     pts_3d = [
         SA[0.5 + 9.0 * rand(rng), -1.8 + 3.6 * rand(rng), 0.2 + 3.6 * rand(rng)]
-        for _ in 1:n_eval
+            for _ in 1:n_eval
     ]
 
     fields["interp_1d_eval"] = @benchmarkable _bench_field_eval($itp1, $pts_1d, 0.0)
@@ -230,4 +312,8 @@ let
 
     diag["momentum_spectrum"] = @benchmarkable momentum_spectrum($states, $p_edges)
     diag["spatial_density"] = @benchmarkable spatial_density($states, $x_edges; dim = 1)
+    diag["escaped_spectra"] =
+        @benchmarkable escaped_spectra($states, ((-1.0, 1.0),), $p_edges)
+    diag["local_distribution"] =
+        @benchmarkable local_distribution($states, $x_edges, $p_edges)
 end
