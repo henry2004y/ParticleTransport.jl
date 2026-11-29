@@ -1,6 +1,32 @@
 # Parker transport Itô SDE drift and diffusion kernels in (x, y, z, ln p)
 # or spherical (r, θ, φ, ln p).
 
+@inline function _needs_momentum_drift(
+        param::TransportParams{D, COORD, DRIFT}
+    ) where {D, COORD, DRIFT}
+    return DRIFT || _needs_spatial_momentum(param.kappa) || _needs_dpp_momentum(param.dpp)
+end
+
+@inline function _needs_momentum_diffusion(param::TransportParams)
+    return _needs_spatial_momentum(param.kappa) || _needs_dpp_momentum(param.dpp)
+end
+
+@inline function _magnetic_drift_from_BJ(
+        B, J_B, p, param::TransportParams{D, CartesianCoordinates}
+    ) where {D}
+    v = momentum2velocity(p, param.m, param.c)
+    coeff = (p * v) / (3 * param.q)
+    return coeff * _curl_b_over_b2(B, J_B)
+end
+
+@inline function _magnetic_drift_from_BJ(
+        B, J_B, metrics, p, param::TransportParams{D, SphericalCoordinates}
+    ) where {D}
+    v = momentum2velocity(p, param.m, param.c)
+    coeff = (p * v) / (3 * param.q)
+    return coeff * _spherical_curl_b_over_b2(B, J_B, metrics, Val(D))
+end
+
 """
     magnetic_drift(B_field, x, p, t, param::TransportParams)
 
@@ -36,23 +62,67 @@ Out-of-place drift vector `SVector{4}` for the forward-in-time Parker transport 
         u, param::TransportParams{D, CartesianCoordinates, DRIFT, TRACK3D}, t
     ) where {D, DRIFT, TRACK3D}
     x = get_position(u)
-    p = get_momentum(u)
+    p = _needs_momentum_drift(param) ? get_momentum(u) : one(float(eltype(u)))
+    in_acc = in_acceleration_region(param.acc_region, x, t)
 
-    u_flow = param.u(x, t)
-    div_u = divergence(param.u, x, t, Val(D))
-    div_k = div_diffusion_tensor(param.kappa, param.B, x, p, t, Val(D), Val(TRACK3D))
+    if param.dpp isa FlowShearMomentumDiffusion
+        if in_acc
+            u_flow, J_u = _value_and_jacobian(param.u, x, t)
+            div_u = @inbounds (
+                D == 1 ? J_u[1, 1] :
+                    D == 2 ? J_u[1, 1] + J_u[2, 2] :
+                    J_u[1, 1] + J_u[2, 2] + J_u[3, 3]
+            )
+        else
+            u_flow = param.u(x, t)
+            J_u = zero(SMatrix{3, 3, eltype(u_flow)})
+            div_u = zero(eltype(u_flow))
+        end
+    else
+        J_u = nothing
+        if in_acc
+            u_flow, div_u = _value_and_divergence(param.u, x, t, Val(D))
+        else
+            u_flow = param.u(x, t)
+            div_u = zero(eltype(u_flow))
+        end
+    end
 
+    need_JB = (DRIFT || _needs_B_jacobian(param.kappa)) && !(param.B isa ZeroField)
+    need_B = need_JB || (
+        in_acc && (
+            param.dpp isa AlfvenWaveMomentumDiffusion ||
+                (param.dpp isa FlowShearMomentumDiffusion && param.dpp.use_kappa)
+        )
+    )
+    if need_JB
+        B, J_B = _value_and_jacobian(param.B, x, t)
+    elseif need_B
+        B = param.B(x, t)
+        J_B = zero(SMatrix{3, 3, eltype(B)})
+    else
+        Tx = float(eltype(x))
+        B = zero(SVector{3, Tx})
+        J_B = zero(SMatrix{3, 3, Tx})
+    end
+
+    div_k, kpara = _div_diffusion_tensor_and_kpara(
+        param.kappa, B, J_B, x, p, t, Val(D), Val(TRACK3D)
+    )
     v_tot = u_flow + div_k
     if DRIFT
-        v_tot = v_tot + magnetic_drift(param.B, x, p, t, param)
+        v_tot = v_tot + _magnetic_drift_from_BJ(B, J_B, p, param)
     end
     v_masked = _mask_vec(v_tot, Val(D), Val(TRACK3D))
 
-    if in_acceleration_region(param.acc_region, x, t)
-        dpp_drift, _ = momentum_diffusion_terms(param.dpp, x, p, t, param)
+    if isnothing(param.acc_region)
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
+        dy = -(div_u / 3) + dpp_drift
+    elseif in_acc
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
         dy = -(div_u / 3) + dpp_drift
     else
-        dy = zero(div_u)
+        dy = zero(promote_type(typeof(div_u), typeof(p), _param_eltype(param)))
     end
 
     T = promote_type(eltype(v_masked), typeof(dy))
@@ -63,25 +133,55 @@ end
         u, param::TransportParams{D, SphericalCoordinates, DRIFT, TRACK3D}, t
     ) where {D, DRIFT, TRACK3D}
     x = get_position(u)
-    p = get_momentum(u)
+    p = _needs_momentum_drift(param) ? get_momentum(u) : one(float(eltype(u)))
+    in_acc = in_acceleration_region(param.acc_region, x, t)
+    metrics = _spherical_metrics(x, Val(DRIFT ? max(D, 2) : D))
 
-    u_flow = param.u(x, t)
-    J_u = jacobian(param.u, x, t)
-    div_u = spherical_divergence(u_flow, J_u, x, Val(D))
+    if in_acc
+        u_flow, J_u = _value_and_jacobian(param.u, x, t)
+        div_u = _spherical_divergence(u_flow, J_u, metrics, Val(D))
+    else
+        u_flow = param.u(x, t)
+        J_u = zero(SMatrix{3, 3, eltype(u_flow)})
+        div_u = zero(promote_type(eltype(u_flow), typeof(metrics[1])))
+    end
+
+    need_JB = (DRIFT || _needs_B_jacobian(param.kappa)) && !(param.B isa ZeroField)
+    need_B = need_JB || (
+        in_acc && (
+            param.dpp isa AlfvenWaveMomentumDiffusion ||
+                (param.dpp isa FlowShearMomentumDiffusion && param.dpp.use_kappa)
+        )
+    )
+    if need_JB
+        B, J_B = _value_and_jacobian(param.B, x, t)
+    elseif need_B
+        B = param.B(x, t)
+        J_B = zero(SMatrix{3, 3, eltype(B)})
+    else
+        Tx = float(eltype(x))
+        B = zero(SVector{3, Tx})
+        J_B = zero(SMatrix{3, 3, Tx})
+    end
 
     v_phys = u_flow
     if DRIFT
-        v_phys = v_phys + magnetic_drift(param.B, x, p, t, param)
+        v_phys = v_phys + _magnetic_drift_from_BJ(B, J_B, metrics, p, param)
     end
-    v_coord = spherical_coord_velocity(v_phys, x, Val(D))
-    diff_drift = spherical_div_diffusion_tensor(param.kappa, param.B, x, p, t, Val(D))
+    v_coord = _spherical_coord_velocity(v_phys, metrics, Val(D))
+    diff_drift, kpara = _spherical_div_diffusion_tensor_and_kpara(
+        param.kappa, B, J_B, metrics, x, p, t, Val(D), Val(false)
+    )
     v_masked = _mask_vec(v_coord + diff_drift, Val(D), Val(TRACK3D))
 
-    if in_acceleration_region(param.acc_region, x, t)
-        dpp_drift, _ = momentum_diffusion_terms(param.dpp, x, p, t, param)
+    if isnothing(param.acc_region)
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
+        dy = -(div_u / 3) + dpp_drift
+    elseif in_acc
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
         dy = -(div_u / 3) + dpp_drift
     else
-        dy = zero(div_u)
+        dy = zero(promote_type(typeof(div_u), typeof(p), _param_eltype(param)))
     end
 
     T = promote_type(eltype(v_masked), typeof(dy))
@@ -133,6 +233,18 @@ end
     end
 end
 
+@inline function _parker_dpp_sigma(param::TransportParams, x, p, t, B, kpara, in_acc)
+    if isnothing(param.acc_region)
+        J_u = param.dpp isa FlowShearMomentumDiffusion ? jacobian(param.u, x, t) : nothing
+        return _momentum_diffusion_sigma(param.dpp, x, p, t, param, B, J_u, kpara)
+    elseif in_acc
+        J_u = param.dpp isa FlowShearMomentumDiffusion ? jacobian(param.u, x, t) : nothing
+        return _momentum_diffusion_sigma(param.dpp, x, p, t, param, B, J_u, kpara)
+    else
+        return zero(promote_type(typeof(p), eltype(B), _param_eltype(param)))
+    end
+end
+
 """
     parker_diffusion(u, param::TransportParams, t)
 
@@ -144,14 +256,19 @@ metrics when `SphericalCoordinates` is active), and entry `(4, 4)` is `√(2 D_p
         u, param::TransportParams{D, CartesianCoordinates, DRIFT, TRACK3D}, t
     ) where {D, DRIFT, TRACK3D}
     x = get_position(u)
-    p = get_momentum(u)
+    p = _needs_momentum_diffusion(param) ? get_momentum(u) : one(float(eltype(u)))
+    in_acc = in_acceleration_region(param.acc_region, x, t)
 
-    σ = diffusion_sqrt(param.kappa, param.B, x, p, t)
-    if in_acceleration_region(param.acc_region, x, t)
-        _, σ_y = momentum_diffusion_terms(param.dpp, x, p, t, param)
-    else
-        σ_y = zero(p)
-    end
+    need_B = _needs_B_value(param.kappa) || (
+        in_acc && (
+            param.dpp isa AlfvenWaveMomentumDiffusion ||
+                (param.dpp isa FlowShearMomentumDiffusion && param.dpp.use_kappa)
+        )
+    )
+    B = need_B ? param.B(x, t) : zero(SVector{3, float(eltype(x))})
+
+    σ, kpara = _diffusion_sqrt_and_kpara(param.kappa, B, x, p, t)
+    σ_y = _parker_dpp_sigma(param, x, p, t, B, kpara, in_acc)
     return _pack_parker_diffusion(σ, σ_y, Val(D), Val(TRACK3D))
 end
 
@@ -159,17 +276,22 @@ end
         u, param::TransportParams{D, SphericalCoordinates, DRIFT, TRACK3D}, t
     ) where {D, DRIFT, TRACK3D}
     x = get_position(u)
-    p = get_momentum(u)
+    p = _needs_momentum_diffusion(param) ? get_momentum(u) : one(float(eltype(u)))
+    in_acc = in_acceleration_region(param.acc_region, x, t)
 
-    σ_phys = diffusion_sqrt(param.kappa, param.B, x, p, t)
+    need_B = _needs_B_value(param.kappa) || (
+        in_acc && (
+            param.dpp isa AlfvenWaveMomentumDiffusion ||
+                (param.dpp isa FlowShearMomentumDiffusion && param.dpp.use_kappa)
+        )
+    )
+    B = need_B ? param.B(x, t) : zero(SVector{3, float(eltype(x))})
+
+    σ_phys, kpara = _diffusion_sqrt_and_kpara(param.kappa, B, x, p, t)
     σ = spherical_diffusion_sqrt(σ_phys, x, Val(D))
-    if in_acceleration_region(param.acc_region, x, t)
-        _, σ_y = momentum_diffusion_terms(param.dpp, x, p, t, param)
-    else
-        σ_y = zero(p)
-    end
-    # Note: in spherical 1D/2D, row 1 (or rows 1:2) have non-zeros across all 3 columns of σ_phys,
-    # so preserve all 3 noise columns in the packed 4×4 matrix.
+    σ_y = _parker_dpp_sigma(param, x, p, t, B, kpara, in_acc)
+    # Note: in spherical 1D/2D, row 1 (or rows 1:2) have non-zeros across all 3 columns of
+    # σ_phys, so preserve all 3 noise columns in the packed 4×4 matrix.
     T = promote_type(eltype(σ), typeof(σ_y))
     z = zero(T)
     @inbounds return SMatrix{4, 4, T}(

@@ -2,7 +2,7 @@ module ParticleTransport
 
 using LinearAlgebra: dot, norm
 using FastInterpolations: constant_interp, linear_interp, cardinal_interp,
-    gradient, deriv1, FillExtrap, ClampExtrap, WrapExtrap, AbstractExtrap,
+    gradient, value_gradient, deriv1, FillExtrap, ClampExtrap, WrapExtrap, AbstractExtrap,
     PeriodicBC, NoBC, NoExtrap
 import ForwardDiff
 import Adapt

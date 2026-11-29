@@ -33,7 +33,7 @@ dimensions.
 - `acc_region`: Optional acceleration-region mask (`nothing`, a box tuple `((xmin, xmax), ...)`,
   `BoxAccelerationRegion`, or predicate `f(x, t) -> Bool`).
 """
-function prepare(;
+Base.@constprop :aggressive function prepare(;
         u = nothing, B = nothing,
         kappa = ZeroDiffusion(), dpp = ZeroMomentumDiffusion(),
         dmu = ZeroPitchAngleDiffusion(),
@@ -59,7 +59,7 @@ function prepare(;
     q_val = isnothing(q) ? species.q : q
     m_val = isnothing(m) ? species.m : m
     T = isnothing(type) ?
-        promote_type(typeof(q_val), typeof(m_val), typeof(c), Float64) : type
+        float(promote_type(typeof(q_val), typeof(m_val), typeof(c))) : type
     q_t, m_t, c_t = T(q_val), T(m_val), T(c)
     COORD = typeof(coords)
 

@@ -2,19 +2,93 @@
 # (x, y, z, ln p, μ) or spherical (r, θ, φ, ln p, μ).
 
 @inline function _time_deriv_u(u_field::AbstractField{false}, x, t)
-    return zero(SVector{3, eltype(x)})
+    return zero(SVector{3, float(eltype(x))})
 end
 
 @inline function _time_deriv_u(u_field::AbstractFieldInterpolator, x, t)
-    return zero(SVector{3, eltype(x)})
+    return zero(SVector{3, float(eltype(x))})
+end
+
+@inline function _time_deriv_u(lti::LazyTimeInterpolator, x, t)
+    n = length(lti.times)
+    T = float(promote_type(eltype(x), eltype(lti.times), typeof(t)))
+    if t <= @inbounds(lti.times[1]) || t >= @inbounds(lti.times[n])
+        return zero(SVector{3, T})
+    end
+    idx = clamp(searchsortedlast(lti.times, t), 1, n - 1)
+    @inbounds dt_snap = lti.times[idx + 1] - lti.times[idx]
+    f1 = SVector{3}(@inbounds lti.fields[idx](x, t))
+    f2 = SVector{3}(@inbounds lti.fields[idx + 1](x, t))
+    return SVector{3, T}((f2 - f1) / dt_snap)
 end
 
 @inline function _time_deriv_u(u_field, x, t)
-    return SVector{3}(ForwardDiff.derivative(τ -> u_field(x, τ), t))
+    tf = float(t)
+    Tt = typeof(tf)
+    Tag = typeof(ForwardDiff.Tag(u_field, promote_type(eltype(x), Tt)))
+    res = SVector{3}(u_field(x, ForwardDiff.Dual{Tag}(tf, one(Tt))))
+    return @inbounds SVector{3}(
+        ForwardDiff.partials(Tag, res[1], 1),
+        ForwardDiff.partials(Tag, res[2], 1),
+        ForwardDiff.partials(Tag, res[3], 1),
+    )
 end
 
 @inline function _cartesian_curl(J)
     @inbounds return SVector{3}(J[3, 2] - J[2, 3], J[1, 3] - J[3, 1], J[2, 1] - J[1, 2])
+end
+
+@inline function _focused_magnetic_drift_from_BJ(
+        B, Bmag, b, J_B, p, v, mu, param::FocusedTransportParams{D, CartesianCoordinates}
+    ) where {D}
+    T = float(promote_type(typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B)))
+    if Bmag <= zero(Bmag)
+        return zero(SVector{3, T})
+    end
+    grad_B = J_B' * b
+    B_dot_grad_B = J_B * B
+    curl_B = _cartesian_curl(J_B)
+
+    invB = inv(Bmag)
+    invB2 = invB * invB
+    invB3 = invB2 * invB
+    mu2 = mu * mu
+    half_1m = (one(T) - mu2) / 2
+
+    term_grad = half_1m * _cross3(B, grad_B) * invB2
+    term_curv = mu2 * _cross3(B, B_dot_grad_B) * invB3
+    term_para = half_1m * B * (dot(B, curl_B) * invB3)
+
+    return SVector{3, T}(((p * v) / (param.q * Bmag)) * (term_grad + term_curv + term_para))
+end
+
+@inline function _focused_magnetic_drift_from_BJ(
+        B, Bmag, b, J_B, metrics, p, v, mu,
+        param::FocusedTransportParams{D, SphericalCoordinates}
+    ) where {D}
+    T = float(
+        promote_type(
+            typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B), typeof(metrics[1])
+        )
+    )
+    if Bmag <= zero(Bmag)
+        return zero(SVector{3, T})
+    end
+    grad_B = _spherical_grad_scalar(J_B' * b, metrics, Val(D))
+    B_dot_grad_B = _spherical_v_dot_grad_w(B, B, J_B, metrics, Val(D))
+    curl_B = _spherical_curl(B, J_B, metrics, Val(D))
+
+    invB = inv(Bmag)
+    invB2 = invB * invB
+    invB3 = invB2 * invB
+    mu2 = mu * mu
+    half_1m = (one(T) - mu2) / 2
+
+    term_grad = half_1m * _cross3(B, grad_B) * invB2
+    term_curv = mu2 * _cross3(B, B_dot_grad_B) * invB3
+    term_para = half_1m * B * (dot(B, curl_B) * invB3)
+
+    return SVector{3, T}(((p * v) / (param.q * Bmag)) * (term_grad + term_curv + term_para))
 end
 
 """
@@ -32,59 +106,30 @@ Compute the pitch-angle-dependent guiding-center drift velocity (grad-B + curvat
 @inline function focused_magnetic_drift(
         B_field, x, p, mu, t, param::FocusedTransportParams{D, CartesianCoordinates}
     ) where {D}
-    B = B_field(x, t)
-    B2 = dot(B, B)
-    T = promote_type(typeof(p), typeof(mu), eltype(B))
-    B2 > zero(T) || return zero(SVector{3, T})
-    Bmag = sqrt(B2)
-    b = B / Bmag
-    J_B = jacobian(B_field, x, t)
-
-    grad_B = J_B' * b
-    B_dot_grad_B = J_B * B
-    curl_B = _cartesian_curl(J_B)
-
+    B, J_B = _value_and_jacobian(B_field, x, t)
     v = momentum2velocity(p, param.m, param.c)
-    invB = inv(Bmag)
-    invB2 = inv(B2)
-    invB3 = invB2 * invB
-    half_1m = (one(T) - mu * mu) / 2
-    mu2 = mu * mu
-
-    term_grad = half_1m * _cross3(B, grad_B) * invB2
-    term_curv = mu2 * _cross3(B, B_dot_grad_B) * invB3
-    term_para = half_1m * B * (dot(B, curl_B) * invB3)
-
-    return ((p * v) / (param.q * Bmag)) * (term_grad + term_curv + term_para)
+    T = float(promote_type(typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B)))
+    _is_zero_vec(B) && return zero(SVector{3, T})
+    Bmag = norm(B)
+    b = B / Bmag
+    return _focused_magnetic_drift_from_BJ(B, Bmag, b, J_B, p, v, mu, param)
 end
 
 @inline function focused_magnetic_drift(
         B_field, x, p, mu, t, param::FocusedTransportParams{D, SphericalCoordinates}
     ) where {D}
-    B = B_field(x, t)
-    B2 = dot(B, B)
-    T = promote_type(typeof(p), typeof(mu), eltype(B))
-    B2 > zero(T) || return zero(SVector{3, T})
-    Bmag = sqrt(B2)
-    b = B / Bmag
-    J_B = jacobian(B_field, x, t)
-
-    grad_B = spherical_grad_scalar(J_B' * b, x, Val(D))
-    B_dot_grad_B = spherical_v_dot_grad_w(B, B, J_B, x, Val(D))
-    curl_B = spherical_curl(B, J_B, x, Val(D))
-
+    B, J_B = _value_and_jacobian(B_field, x, t)
+    metrics = _spherical_metrics(x, Val(max(D, 2)))
     v = momentum2velocity(p, param.m, param.c)
-    invB = inv(Bmag)
-    invB2 = inv(B2)
-    invB3 = invB2 * invB
-    half_1m = (one(T) - mu * mu) / 2
-    mu2 = mu * mu
-
-    term_grad = half_1m * _cross3(B, grad_B) * invB2
-    term_curv = mu2 * _cross3(B, B_dot_grad_B) * invB3
-    term_para = half_1m * B * (dot(B, curl_B) * invB3)
-
-    return ((p * v) / (param.q * Bmag)) * (term_grad + term_curv + term_para)
+    T = float(
+        promote_type(
+            typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B), typeof(metrics[1])
+        )
+    )
+    _is_zero_vec(B) && return zero(SVector{3, T})
+    Bmag = norm(B)
+    b = B / Bmag
+    return _focused_magnetic_drift_from_BJ(B, Bmag, b, J_B, metrics, p, v, mu, param)
 end
 
 """
@@ -102,23 +147,26 @@ Transport Equation SDE in `u = (x, y, z, ln p, μ)` (Cartesian) or `(r, θ, φ, 
     mu = get_pitch_angle(u)
 
     v = momentum2velocity(p, param.m, param.c)
-    B = param.B(x, t)
-    Bmag = norm(B)
-    T0 = promote_type(typeof(p), typeof(mu), eltype(B))
-    has_B = Bmag > zero(T0)
-    b = has_B ? B / Bmag : zero(SVector{3, T0})
+    # Single-pass field + Jacobian evaluation for B and u (reused by all drift terms).
+    B, J_B = _value_and_jacobian(param.B, x, t)
+    T0 = float(promote_type(typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B)))
+    has_B = !_is_zero_vec(B)
+    Bmag = has_B ? norm(B) : zero(T0)
+    b = has_B ? SVector{3, T0}(B / Bmag) : zero(SVector{3, T0})
 
-    u_flow = param.u(x, t)
-    J_u = jacobian(param.u, x, t)
-    div_u = @inbounds (D == 1 ? J_u[1, 1] : D == 2 ? J_u[1, 1] + J_u[2, 2] :
-        J_u[1, 1] + J_u[2, 2] + J_u[3, 3])
+    u_flow, J_u = _value_and_jacobian(param.u, x, t)
+    div_u = @inbounds (
+        D == 1 ? J_u[1, 1] :
+            D == 2 ? J_u[1, 1] + J_u[2, 2] :
+            J_u[1, 1] + J_u[2, 2] + J_u[3, 3]
+    )
 
-    div_kperp = div_perp_diffusion_tensor(
-        param.kappa, param.B, x, p, t, Val(D), Val(TRACK3D)
+    div_kperp, kpara = _div_perp_diffusion_tensor_and_kpara(
+        param.kappa, B, J_B, x, p, t, Val(D), Val(TRACK3D)
     )
     v_tot = v * mu * b + u_flow + div_kperp
     if DRIFT
-        v_tot = v_tot + focused_magnetic_drift(param.B, x, p, mu, t, param)
+        v_tot = v_tot + _focused_magnetic_drift_from_BJ(B, Bmag, b, J_B, p, v, mu, param)
     end
     v_masked = _mask_vec(v_tot, Val(D), Val(TRACK3D))
 
@@ -129,7 +177,6 @@ Transport Equation SDE in `u = (x, y, z, ln p, μ)` (Cartesian) or `(r, θ, φ, 
     inv_v = v > zero(v) ? inv(v) : zero(v)
 
     b_dot_grad_lnB = if has_B
-        J_B = jacobian(param.B, x, t)
         grad_B = J_B' * b
         dot(b, grad_B) / Bmag
     else
@@ -137,19 +184,25 @@ Transport Equation SDE in `u = (x, y, z, ln p, μ)` (Cartesian) or `(r, θ, φ, 
     end
 
     one_m_mu2 = max(one(T0) - mu * mu, zero(T0))
-    if in_acceleration_region(param.acc_region, x, t)
-        dpp_drift, _ = momentum_diffusion_terms(param.dpp, x, p, t, param)
+    in_acc = in_acceleration_region(param.acc_region, x, t)
+    if isnothing(param.acc_region)
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
+        dy = -(
+            (one_m_mu2 / 2) * (div_u - bJb) + mu * mu * bJb + mu * inv_v * b_dudt
+        ) + dpp_drift
+    elseif in_acc
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
         dy = -(
             (one_m_mu2 / 2) * (div_u - bJb) + mu * mu * bJb + mu * inv_v * b_dudt
         ) + dpp_drift
     else
-        dy = zero(div_u)
+        dy = zero(promote_type(T0, typeof(div_u), _param_eltype(param)))
     end
 
     dmu_det = (one_m_mu2 / 2) * (
         -v * b_dot_grad_lnB + mu * div_u - 3 * mu * bJb - 2 * inv_v * b_dudt
     )
-    dDmu_dmu, _ = pitch_angle_diffusion_terms(param.dmu, B, x, p, mu, t)
+    dDmu_dmu = _pitch_angle_diffusion_drift(param.dmu, B, x, p, mu, t)
     dmu = dmu_det + dDmu_dmu
 
     T = promote_type(eltype(v_masked), typeof(dy), typeof(dmu))
@@ -162,55 +215,67 @@ end
     x = get_position(u)
     p = get_momentum(u)
     mu = get_pitch_angle(u)
+    metrics = _spherical_metrics(x, Val(max(D, 2)))
 
     v = momentum2velocity(p, param.m, param.c)
-    B = param.B(x, t)
-    Bmag = norm(B)
-    T0 = promote_type(typeof(p), typeof(mu), eltype(B))
-    has_B = Bmag > zero(T0)
-    b = has_B ? B / Bmag : zero(SVector{3, T0})
+    B, J_B = _value_and_jacobian(param.B, x, t)
+    T0 = float(
+        promote_type(
+            typeof(p), typeof(v), typeof(mu), eltype(B), eltype(J_B), typeof(metrics[1])
+        )
+    )
+    has_B = !_is_zero_vec(B)
+    Bmag = has_B ? norm(B) : zero(T0)
+    b = has_B ? SVector{3, T0}(B / Bmag) : zero(SVector{3, T0})
 
-    u_flow = param.u(x, t)
-    J_u = jacobian(param.u, x, t)
-    div_u = spherical_divergence(u_flow, J_u, x, Val(D))
+    u_flow, J_u = _value_and_jacobian(param.u, x, t)
+    div_u = _spherical_divergence(u_flow, J_u, metrics, Val(D))
 
     v_phys = v * mu * b + u_flow
     if DRIFT
-        v_phys = v_phys + focused_magnetic_drift(param.B, x, p, mu, t, param)
+        v_phys = v_phys +
+            _focused_magnetic_drift_from_BJ(B, Bmag, b, J_B, metrics, p, v, mu, param)
     end
-    v_coord = spherical_coord_velocity(v_phys, x, Val(D))
-    diff_drift = spherical_div_diffusion_tensor(
-        param.kappa, param.B, x, p, t, Val(D); perp_only = true
+    v_coord = _spherical_coord_velocity(v_phys, metrics, Val(D))
+    diff_drift, kpara = _spherical_div_diffusion_tensor_and_kpara(
+        param.kappa, B, J_B, metrics, x, p, t, Val(D), Val(true)
     )
     v_masked = _mask_vec(v_coord + diff_drift, Val(D), Val(TRACK3D))
 
-    bJb = has_B ? dot(b, spherical_v_dot_grad_w(b, u_flow, J_u, x, Val(D))) : zero(T0)
-    dudt = _time_deriv_u(param.u, x, t) + spherical_v_dot_grad_w(u_flow, u_flow, J_u, x, Val(D))
+    bJb = has_B ? dot(b, _spherical_v_dot_grad_w(b, u_flow, J_u, metrics, Val(D))) :
+        zero(T0)
+    dudt = _time_deriv_u(param.u, x, t) +
+        _spherical_v_dot_grad_w(u_flow, u_flow, J_u, metrics, Val(D))
     b_dudt = has_B ? dot(b, dudt) : zero(T0)
     inv_v = v > zero(v) ? inv(v) : zero(v)
 
     b_dot_grad_lnB = if has_B
-        J_B = jacobian(param.B, x, t)
-        grad_B = spherical_grad_scalar(J_B' * b, x, Val(D))
+        grad_B = _spherical_grad_scalar(J_B' * b, metrics, Val(D))
         dot(b, grad_B) / Bmag
     else
         zero(T0)
     end
 
     one_m_mu2 = max(one(T0) - mu * mu, zero(T0))
-    if in_acceleration_region(param.acc_region, x, t)
-        dpp_drift, _ = momentum_diffusion_terms(param.dpp, x, p, t, param)
+    in_acc = in_acceleration_region(param.acc_region, x, t)
+    if isnothing(param.acc_region)
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
+        dy = -(
+            (one_m_mu2 / 2) * (div_u - bJb) + mu * mu * bJb + mu * inv_v * b_dudt
+        ) + dpp_drift
+    elseif in_acc
+        dpp_drift = _momentum_diffusion_drift(param.dpp, x, p, t, param, B, J_u, kpara)
         dy = -(
             (one_m_mu2 / 2) * (div_u - bJb) + mu * mu * bJb + mu * inv_v * b_dudt
         ) + dpp_drift
     else
-        dy = zero(div_u)
+        dy = zero(promote_type(T0, typeof(div_u), _param_eltype(param)))
     end
 
     dmu_det = (one_m_mu2 / 2) * (
         -v * b_dot_grad_lnB + mu * div_u - 3 * mu * bJb - 2 * inv_v * b_dudt
     )
-    dDmu_dmu, _ = pitch_angle_diffusion_terms(param.dmu, B, x, p, mu, t)
+    dDmu_dmu = _pitch_angle_diffusion_drift(param.dmu, B, x, p, mu, t)
     dmu = dmu_det + dDmu_dmu
 
     T = promote_type(eltype(v_masked), typeof(dy), typeof(dmu))
@@ -262,6 +327,18 @@ end
     end
 end
 
+@inline function _focused_dpp_sigma(param::FocusedTransportParams, x, p, t, B, kpara, in_acc)
+    if isnothing(param.acc_region)
+        J_u = param.dpp isa FlowShearMomentumDiffusion ? jacobian(param.u, x, t) : nothing
+        return _momentum_diffusion_sigma(param.dpp, x, p, t, param, B, J_u, kpara)
+    elseif in_acc
+        J_u = param.dpp isa FlowShearMomentumDiffusion ? jacobian(param.u, x, t) : nothing
+        return _momentum_diffusion_sigma(param.dpp, x, p, t, param, B, J_u, kpara)
+    else
+        return zero(promote_type(typeof(p), eltype(B), _param_eltype(param)))
+    end
+end
+
 """
     focused_diffusion(u, param::FocusedTransportParams, t)
 
@@ -276,14 +353,11 @@ Upper-left 3×3 block is the cross-field square root `σ_⊥ = √(2 κ_⊥) (I 
     p = get_momentum(u)
     mu = get_pitch_angle(u)
     B = param.B(x, t)
+    in_acc = in_acceleration_region(param.acc_region, x, t)
 
-    σ = perp_diffusion_sqrt(param.kappa, param.B, x, p, t)
-    if in_acceleration_region(param.acc_region, x, t)
-        _, σ_y = momentum_diffusion_terms(param.dpp, x, p, t, param)
-    else
-        σ_y = zero(p)
-    end
-    _, σ_mu = pitch_angle_diffusion_terms(param.dmu, B, x, p, mu, t)
+    σ, kpara = _perp_diffusion_sqrt_and_kpara(param.kappa, B, x, p, t)
+    σ_y = _focused_dpp_sigma(param, x, p, t, B, kpara, in_acc)
+    σ_mu = _pitch_angle_diffusion_sigma(param.dmu, B, x, p, mu, t)
     return _pack_focused_diffusion(σ, σ_y, σ_mu, Val(D), Val(TRACK3D))
 end
 
@@ -294,15 +368,12 @@ end
     p = get_momentum(u)
     mu = get_pitch_angle(u)
     B = param.B(x, t)
+    in_acc = in_acceleration_region(param.acc_region, x, t)
 
-    σ_phys = perp_diffusion_sqrt(param.kappa, param.B, x, p, t)
+    σ_phys, kpara = _perp_diffusion_sqrt_and_kpara(param.kappa, B, x, p, t)
     σ = spherical_diffusion_sqrt(σ_phys, x, Val(D))
-    if in_acceleration_region(param.acc_region, x, t)
-        _, σ_y = momentum_diffusion_terms(param.dpp, x, p, t, param)
-    else
-        σ_y = zero(p)
-    end
-    _, σ_mu = pitch_angle_diffusion_terms(param.dmu, B, x, p, mu, t)
+    σ_y = _focused_dpp_sigma(param, x, p, t, B, kpara, in_acc)
+    σ_mu = _pitch_angle_diffusion_sigma(param.dmu, B, x, p, mu, t)
     T = promote_type(eltype(σ), typeof(σ_y), typeof(σ_mu))
     z = zero(T)
     @inbounds return SMatrix{5, 5, T}(

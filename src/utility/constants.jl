@@ -3,6 +3,29 @@
 const c = C_SI
 const eV = E_SI
 
+@inline _primal(x) = x
+@inline _primal(x::ForwardDiff.Dual) = _primal(ForwardDiff.value(x))
+
+# AD-safe square root: checks primal > 0 so Dual(0, dv) avoids Inf/NaN derivatives.
+@inline function _safe_sqrt(x)
+    xf = float(x)
+    p = _primal(xf)
+    return p > zero(p) ? sqrt(xf) : zero(xf)
+end
+
+@inline function _is_zero_vec(v)
+    @inbounds return iszero(_primal(v[1])) && iszero(_primal(v[2])) && iszero(_primal(v[3]))
+end
+
+function _is_strictly_increasing(v::AbstractVector)
+    n = length(v)
+    n >= 2 || return false
+    @inbounds for i in 1:(n - 1)
+        v[i + 1] > v[i] || return false
+    end
+    return true
+end
+
 """
     make_state(x, p)
     make_state(x, p, mu)
@@ -13,30 +36,30 @@ pitch-angle cosine `mu ∈ [-1, 1]`.
 """
 @inline function make_state(x::AbstractVector, p::Real)
     p > zero(p) || throw(ArgumentError("Momentum p must be positive; got $p."))
-    T = promote_type(eltype(x), typeof(p), Float64)
-    return SVector{4, T}(x[1], x[2], x[3], log(p))
+    T = float(promote_type(eltype(x), typeof(p)))
+    return SVector{4, T}(x[1], x[2], x[3], log(T(p)))
 end
 
 @inline function make_state(x::Real, p::Real)
     p > zero(p) || throw(ArgumentError("Momentum p must be positive; got $p."))
-    T = promote_type(typeof(x), typeof(p), Float64)
-    return SVector{4, T}(x, zero(T), zero(T), log(p))
+    T = float(promote_type(typeof(x), typeof(p)))
+    return SVector{4, T}(x, zero(T), zero(T), log(T(p)))
 end
 
 @inline function make_state(x::AbstractVector, p::Real, mu::Real)
     p > zero(p) || throw(ArgumentError("Momentum p must be positive; got $p."))
     abs(mu) <= one(mu) ||
         throw(ArgumentError("Pitch-angle cosine mu must lie in [-1, 1]; got $mu."))
-    T = promote_type(eltype(x), typeof(p), typeof(mu), Float64)
-    return SVector{5, T}(x[1], x[2], x[3], log(p), mu)
+    T = float(promote_type(eltype(x), typeof(p), typeof(mu)))
+    return SVector{5, T}(x[1], x[2], x[3], log(T(p)), mu)
 end
 
 @inline function make_state(x::Real, p::Real, mu::Real)
     p > zero(p) || throw(ArgumentError("Momentum p must be positive; got $p."))
     abs(mu) <= one(mu) ||
         throw(ArgumentError("Pitch-angle cosine mu must lie in [-1, 1]; got $mu."))
-    T = promote_type(typeof(x), typeof(p), typeof(mu), Float64)
-    return SVector{5, T}(x, zero(T), zero(T), log(p), mu)
+    T = float(promote_type(typeof(x), typeof(p), typeof(mu)))
+    return SVector{5, T}(x, zero(T), zero(T), log(T(p)), mu)
 end
 
 """
@@ -66,12 +89,23 @@ Extract the pitch-angle cosine `μ = u[5]` from a 5-component focused transport 
 Convert momentum magnitude `p` to speed `v`. Set `c_light = Inf` for non-relativistic kinematics.
 """
 @inline function momentum2velocity(p::Real, m::Real, c_light::Real = c)
+    T = float(promote_type(typeof(p), typeof(m), typeof(c_light)))
+    pm = T(p) / T(m)
     if isinf(c_light)
-        return p / m
+        return pm
     end
-    pm = p / m
-    pmc = pm / c_light
-    return pm / sqrt(one(pmc) + pmc * pmc)
+    pmc = pm / T(c_light)
+    return pm / sqrt(one(T) + pmc * pmc)
+end
+
+# Logarithmic derivative d(ln v) / d(ln p) = 1 / γ_L² (1 in the non-relativistic limit).
+@inline function _dln_v_dln_p(p::Real, m::Real, c_light::Real = c)
+    T = float(promote_type(typeof(p), typeof(m), typeof(c_light)))
+    if isinf(c_light)
+        return one(T)
+    end
+    pmc = T(p) / (T(m) * T(c_light))
+    return inv(one(T) + pmc * pmc)
 end
 
 """
@@ -81,11 +115,14 @@ Convert momentum magnitude `p` to kinetic energy `E_k`. Uses a cancellation-free
 valid from non-relativistic (`p ≪ m*c`) to ultra-relativistic (`p ≫ m*c`) regimes.
 """
 @inline function momentum2energy(p::Real, m::Real, c_light::Real = c)
+    T = float(promote_type(typeof(p), typeof(m), typeof(c_light)))
+    pt = T(p)
+    mt = T(m)
     if isinf(c_light)
-        return (p * p) / (2 * m)
+        return (pt * pt) / (2 * mt)
     end
-    pmc = p / (m * c_light)
-    return (p * p) / (m * (sqrt(one(pmc) + pmc * pmc) + one(pmc)))
+    pmc = pt / (mt * T(c_light))
+    return (pt * pt) / (mt * (sqrt(one(T) + pmc * pmc) + one(T)))
 end
 
 """
@@ -95,10 +132,14 @@ Convert kinetic energy `E` to momentum magnitude `p`.
 """
 @inline function energy2momentum(E::Real, m::Real, c_light::Real = c)
     E >= zero(E) || throw(ArgumentError("Kinetic energy E must be non-negative; got $E."))
+    T = float(promote_type(typeof(E), typeof(m), typeof(c_light)))
+    Et = T(E)
+    mt = T(m)
     if isinf(c_light)
-        return sqrt(2 * m * E)
+        return _safe_sqrt(2 * mt * Et)
     end
-    return sqrt(E * (E + 2 * m * c_light * c_light)) / c_light
+    ct = T(c_light)
+    return _safe_sqrt(Et * (Et + 2 * mt * ct * ct)) / ct
 end
 
 """
