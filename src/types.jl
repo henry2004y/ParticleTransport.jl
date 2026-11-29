@@ -95,13 +95,13 @@ abstract type AbstractAccelerationRegion end
 Axis-aligned box mask specified by `N ∈ (1, 2, 3)` `(lo, hi)` coordinate bounds.
 Momentum acceleration is active only when `lo <= x[i] <= hi` for all `i in 1:N`.
 """
-struct BoxAccelerationRegion{N, T <: AbstractFloat} <: AbstractAccelerationRegion
+struct BoxAccelerationRegion{N, T <: Real} <: AbstractAccelerationRegion
     bounds::NTuple{N, Tuple{T, T}}
     function BoxAccelerationRegion(bounds::Tuple)
         n = length(bounds)
         n in (1, 2, 3) ||
             throw(ArgumentError("`bounds` must have 1, 2, or 3 (lo, hi) pairs."))
-        T = promote_type(Float64, map(b -> promote_type(typeof(b[1]), typeof(b[2])), bounds)...)
+        T = float(promote_type(map(b -> promote_type(typeof(b[1]), typeof(b[2])), bounds)...))
         b_conv = ntuple(i -> (T(bounds[i][1]), T(bounds[i][2])), Val(n))
         return new{n, T}(b_conv)
     end
@@ -150,7 +150,7 @@ Construct with [`prepare`](@ref).
 """
 struct TransportParams{
         D, COORD <: AbstractCoordinateSystem, DRIFT, TRACK3D,
-        U, B, K, M, ACC, T <: AbstractFloat,
+        U, B, K, M, ACC, T <: Real,
     }
     u::U
     B::B
@@ -184,7 +184,7 @@ in `(x, y, z, ln p, μ)`. Construct with `prepare(; model = FocusedTransport(), 
 """
 struct FocusedTransportParams{
         D, COORD <: AbstractCoordinateSystem, DRIFT, TRACK3D,
-        U, B, K, M, MU, ACC, T <: AbstractFloat,
+        U, B, K, M, MU, ACC, T <: Real,
     }
     u::U
     B::B
@@ -226,3 +226,24 @@ tracks_3rd_dim(::TransportParams{D, COORD, DRIFT, TRACK3D}) where {D, COORD, DRI
 tracks_3rd_dim(
     ::FocusedTransportParams{D, COORD, DRIFT, TRACK3D}
 ) where {D, COORD, DRIFT, TRACK3D} = TRACK3D
+
+@inline _param_eltype(_) = Union{}
+@inline _param_eltype(::T) where {T <: Real} = float(T)
+@inline _param_eltype(::BoxAccelerationRegion{N, T}) where {N, T} = T
+
+@inline function _param_eltype(
+        p::TransportParams{D, COORD, DRIFT, TRACK3D, U, B, K, M, ACC, T}
+    ) where {D, COORD, DRIFT, TRACK3D, U, B, K, M, ACC, T}
+    return promote_type(
+        T, _param_eltype(p.kappa), _param_eltype(p.dpp), _param_eltype(p.acc_region)
+    )
+end
+
+@inline function _param_eltype(
+        p::FocusedTransportParams{D, COORD, DRIFT, TRACK3D, U, B, K, M, MU, ACC, T}
+    ) where {D, COORD, DRIFT, TRACK3D, U, B, K, M, MU, ACC, T}
+    return promote_type(
+        T, _param_eltype(p.kappa), _param_eltype(p.dpp),
+        _param_eltype(p.dmu), _param_eltype(p.acc_region),
+    )
+end
