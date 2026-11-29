@@ -37,4 +37,7 @@ using Test
     @testset "Diagnostics & Streaming Reduction" begin
         include("test_diagnostics.jl")
     end
+    @testset "Performance, Type Stability & Auto-Differentiation" begin
+        include("test_performance_ad.jl")
+    end
 end
