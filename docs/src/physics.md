@@ -107,7 +107,7 @@ d\mathbf{z} = \mathbf{A}(\mathbf{z}, t)\,dt + \mathbf{G}(\mathbf{z}, t)\cdot d\m
 \qquad \mathbf{G}\mathbf{G}^T = \mathbf{B}.
 ```
 
-### Step 1: Change of Variables to ``y = \ln p``
+### [Step 1: Change of Variables to ``y = \ln p``](@id step-1-log-momentum)
 
 Introduce the log-momentum coordinate ``y = \ln p`` (so ``p\,\partial_p = \partial_y`` and
 ``dp = p\,dy``) and define the pseudo-particle number density in ``(\mathbf{x}, y)``:
@@ -193,7 +193,7 @@ d(\ln p) = \left(-\frac{1}{3} \nabla \cdot \mathbf{u} + \frac{1}{p^2} \frac{\par
 where ``d\mathbf{W}_x = (dW_1, dW_2, dW_3)^T`` and ``dW_p`` are independent standard Wiener
 increments (``\langle dW_\alpha dW_\beta \rangle = \delta_{\alpha\beta}\,dt``).
 
-### Exact Symmetric Square Root of ``2\boldsymbol{\kappa}``
+### [Exact Symmetric Square Root of ``2\boldsymbol{\kappa}``](@id exact-symmetric-square-root)
 
 Because ``\hat{\mathbf{b}}\hat{\mathbf{b}}^T`` is an orthogonal projection matrix
 (``(\hat{\mathbf{b}}\hat{\mathbf{b}}^T)^2 = \hat{\mathbf{b}}\hat{\mathbf{b}}^T``), the

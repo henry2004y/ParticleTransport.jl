@@ -51,7 +51,7 @@ x_perp1 = [dot(get_position(s.u[end]), e1) for s in sim_3d.u]
 
 @printf "3D tilted field: var(x∥) = %.3f (exact %.3f),  var(x⊥) = %.3f (exact %.3f)\n" var(x_para) (2 * kpara_3d * T_3d) var(x_perp1) (2 * kperp_3d * T_3d)
 
-# ## 2. Curved Azimuthal Field: Exact Invariance via ``\nabla\cdot\boldsymbol{\kappa}``
+# ## [2. Curved Azimuthal Field: Exact Invariance via ``\nabla\cdot\boldsymbol{\kappa}``](@id curved-azimuthal-field)
 #
 # Consider a 2D circular magnetic field ``\mathbf{B}(x, y) = (-y, x, 0) / \sqrt{x^2 + y^2}``
 # with purely parallel diffusion (``\kappa_\parallel > 0, \kappa_\perp = 0``). Since

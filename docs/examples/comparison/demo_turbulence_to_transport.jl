@@ -179,7 +179,7 @@ param_tp = TP.prepare(; B = B_turb, q = 1.0, m = 1.0)
     σ2_slab, Lc, σ2_2d, L_2d, sqrt(σ2_slab + σ2_2d),
 )
 
-# ## 2. Stage 1: Extracting ``D_{\mu\mu}(\mu)``, ``\kappa_\parallel(p)``, and ``\kappa_\perp(p)`` with `TestParticle.jl`
+# ## [2. Stage 1: Extracting ``D_{\mu\mu}(\mu)``, ``\kappa_\parallel(p)``, and ``\kappa_\perp(p)`` with `TestParticle.jl`](@id stage-1-extracting-transport)
 #
 # ### 2.1 Reference Ensemble: Einstein Diffusion Slopes & Pitch-Angle Diffusion
 #
@@ -830,7 +830,7 @@ axislegend(ax24; position = :rt, framevisible = false)
 
 fig2 = DisplayAs.PNG(fig2) #hide
 
-# ## 4. Stage 3: Macroscopic Diffusive Shock Acceleration with Measured ``\kappa_\parallel(p)``
+# ## [4. Stage 3: Macroscopic Diffusive Shock Acceleration with Measured ``\kappa_\parallel(p)``](@id stage-3-dsa-measured-kappa)
 #
 # In the parallel MHD shock comparison (`demo_compare_parallel_shock.jl`), collisionless
 # `TestParticle.jl` protons crossed a parallel shock with zero energy gain because
