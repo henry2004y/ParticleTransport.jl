@@ -1,4 +1,5 @@
 [deps]
+BorisPushers = "1e8b2ed2-ea1c-4b6e-b3f5-67c29d6bd197"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 DisplayAs = "0b91fe84-8a4c-11e9-3e1d-67c38462b6d6"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
@@ -19,6 +20,7 @@ TestParticle = "953b605b-f162-4481-8f7f-a191c2bb40e3"
 ParticleTransport = {path = ".."}
 
 [compat]
+BorisPushers = "0.2"
 Documenter = "1"
 DocumenterVitepress = "0.3"
 StochasticDiffEq = "7"

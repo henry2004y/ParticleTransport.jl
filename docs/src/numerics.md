@@ -150,7 +150,7 @@ views in `ParticleTransport.jl`:
 | :--- | :--- |
 | `demo_magnetic_drift.jl` | Isotropic pitch-angle average of curvature + grad-``B`` drift equals `magnetic_drift` (``\mathbf{v}_d = \frac{pv}{3q}\nabla\times(\mathbf{B}/B^2)``) **exactly** — see the live comparison demo. |
 | `demo_shock.jl` (parallel shock) | Collisionless orbit tracing sees ``\mathbf{E} = 0`` and no acceleration across a parallel shock, whereas `ParticleTransport.jl` captures diffusive shock acceleration via ``\kappa_\parallel`` — see the live comparison demo. |
-| `demo_cosmicray.jl` | Measures microscopic ``\langle|\Delta\mathbf{x}|^2\rangle`` in synthetic 3D MHD turbulence to determine ``(\kappa_\parallel, \kappa_\perp)``, which directly parameterizes `ConstantDiffusion` / `PowerLawDiffusion` in `ParticleTransport.jl`. |
+| `demo_cosmicray.jl` | Measures microscopic ``D_{\mu\mu}(\mu)`` and ``(\kappa_\parallel(p), \kappa_\perp(p))`` in synthetic MHD turbulence to parameterize `QLTPitchAngleDiffusion`, `ConstantDiffusion`, and `PowerLawDiffusion` in `ParticleTransport.jl` — see the live multiscale turbulence-to-transport demo. |
 | `demo_ExB_drift.jl` | Uniform ``\mathbf{E}\times\mathbf{B}`` drift corresponds to pure plasma convection ``\mathbf{u} = (\mathbf{E}\times\mathbf{B})/B^2`` with `ZeroDiffusion()`. |
 | `demo_adiabatic_acceleration.jl` | Microscopic betatron + Fermi curvature-drift energization in a compressing mirror corresponds macroscopically to isotropic adiabatic heating ``-\frac{1}{3}(\nabla\cdot\mathbf{u})\,p\,\partial_p f``. |
 | `demo_fermi_foreshock.jl` | Microscopic 1D Fermi bouncing between converging magnetic walls (with/without ``\delta B`` scattering) mirrors 1D diffusive compression in `ParticleTransport.jl`. |

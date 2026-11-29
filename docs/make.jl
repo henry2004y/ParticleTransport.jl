@@ -30,6 +30,7 @@ const ANALYTICAL_DEMOS = [
 const COMPARISON_DEMOS = [
     "demo_compare_magnetic_drift.jl",
     "demo_compare_parallel_shock.jl",
+    "demo_turbulence_to_transport.jl",
 ]
 
 function process_examples(
