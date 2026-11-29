@@ -61,7 +61,8 @@ true
   solutions for convection–diffusion, absorbing boundaries, adiabatic heating/cooling,
   diffusive shock acceleration (DSA), stochastic momentum diffusion, leaky-box spectra, and
   3D anisotropic/curved-field diffusion.
-- **Comparison with TestParticle.jl**: Side-by-side executable comparisons between
-  microscopic orbit tracing (`TestParticle.jl`) and macroscopic Parker transport
-  (`ParticleTransport.jl`) for magnetic drifts and parallel MHD shocks.
+- **Comparison with TestParticle.jl**: Side-by-side executable comparisons and multiscale
+  coupling between microscopic orbit tracing (`TestParticle.jl`) and mesoscopic/macroscopic
+  transport (`ParticleTransport.jl`) for magnetic drifts, parallel MHD shocks, and
+  turbulence-calibrated Focused and Parker transport.
 - **[API Reference](@ref)**: Complete reference of exported and public types and functions.
