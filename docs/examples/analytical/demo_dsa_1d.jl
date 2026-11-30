@@ -68,10 +68,14 @@ end
 res_r4 = run_dsa(4.0; seed = 2026)
 res_r25 = run_dsa(2.5; seed = 2027)
 
-println("Strong shock (r = 4.0):   total weight = ", round(sum(res_r4.weights); digits = 1),
-    ", final particles = ", length(res_r4.states))
-println("Moderate shock (r = 2.5): total weight = ", round(sum(res_r25.weights); digits = 1),
-    ", final particles = ", length(res_r25.states))
+println(
+    "Strong shock (r = 4.0):   total weight = ", round(sum(res_r4.weights); digits = 1),
+    ", final particles = ", length(res_r4.states)
+)
+println(
+    "Moderate shock (r = 2.5): total weight = ", round(sum(res_r25.weights); digits = 1),
+    ", final particles = ", length(res_r25.states)
+)
 
 # ## Spectral Index & Upstream Exponential Precursor
 

@@ -1,6 +1,17 @@
 # Physical constants and relativistic momentum/energy conversions.
 
+"""
+    c
+
+Speed of light in vacuum (SI, m/s), re-exported from `PlasmaPopulations.C_SI`.
+"""
 const c = C_SI
+
+"""
+    eV
+
+Elementary charge / electron-volt conversion factor (SI, J/eV), from `PlasmaPopulations.E_SI`.
+"""
 const eV = E_SI
 
 @inline _primal(x) = x

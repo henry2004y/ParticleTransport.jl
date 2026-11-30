@@ -81,6 +81,11 @@ struct PowerLawMomentum{T <: Real} <: AbstractMomentumSampler
     end
 end
 
+"""
+    sample_momentum(rng::AbstractRNG, sampler::AbstractMomentumSampler)
+
+Draw a single initial momentum magnitude `p > 0` from `sampler`.
+"""
 @inline sample_momentum(rng::AbstractRNG, s::DeltaMomentum) = s.p0
 
 function sample_momentum(rng::AbstractRNG, s::MaxwellianMomentum{T}) where {T}
@@ -168,6 +173,11 @@ struct ConditionedInjection{N, F, T <: Real} <: AbstractSpatialSampler
     end
 end
 
+"""
+    sample_position(rng::AbstractRNG, sampler::AbstractSpatialSampler, t)
+
+Draw a single 3D initial position `SVector{3}` from `sampler` at injection time `t`.
+"""
 @inline sample_position(rng::AbstractRNG, s::PointInjection, t) = s.x0
 
 @inline function sample_position(
