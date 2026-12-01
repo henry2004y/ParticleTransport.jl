@@ -213,14 +213,42 @@ function Adapt.adapt_structure(
     }(u_a, B_a, k_a, d_a, mu_a, a_a, p.q, p.m, p.c)
 end
 
+"""
+    AbstractTransportParams
+
+Union type covering both [`TransportParams`](@ref) and [`FocusedTransportParams`](@ref).
+"""
 const AbstractTransportParams = Union{TransportParams, FocusedTransportParams}
 
+"""
+    spatial_dims(param::AbstractTransportParams) -> Int
+
+Return the number of active spatial dimensions (`1`, `2`, or `3`) configured in `param`.
+"""
 spatial_dims(::TransportParams{D}) where {D} = D
 spatial_dims(::FocusedTransportParams{D}) where {D} = D
+
+"""
+    coordinate_system(param::AbstractTransportParams) -> AbstractCoordinateSystem
+
+Return the coordinate system (`CartesianCoordinates()` or `SphericalCoordinates()`) of `param`.
+"""
 coordinate_system(::TransportParams{D, COORD}) where {D, COORD} = COORD()
 coordinate_system(::FocusedTransportParams{D, COORD}) where {D, COORD} = COORD()
+
+"""
+    has_drift(param::AbstractTransportParams) -> Bool
+
+Return `true` if guiding-center magnetic drifts are enabled in `param`.
+"""
 has_drift(::TransportParams{D, COORD, DRIFT}) where {D, COORD, DRIFT} = DRIFT
 has_drift(::FocusedTransportParams{D, COORD, DRIFT}) where {D, COORD, DRIFT} = DRIFT
+
+"""
+    tracks_3rd_dim(param::AbstractTransportParams) -> Bool
+
+Return `true` if 2D simulations evolve the out-of-plane 3rd spatial coordinate.
+"""
 tracks_3rd_dim(::TransportParams{D, COORD, DRIFT, TRACK3D}) where {D, COORD, DRIFT, TRACK3D} =
     TRACK3D
 tracks_3rd_dim(

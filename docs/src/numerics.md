@@ -1,19 +1,25 @@
 # [Numerical Methods](@id Numerical-Methods)
 
-This page explains how to set up, integrate, and analyze Parker transport simulations in
-`ParticleTransport.jl`, including time-step selection, injection strategies, variance
-reduction via particle splitting, and how the solver relates to `TestParticle.jl`.
+This page explains how to set up, integrate, and analyze energetic particle transport
+simulations in `ParticleTransport.jl`, including time-step selection, injection strategies,
+variance reduction via particle splitting, and how the solver relates to `TestParticle.jl`.
 
 ## State Vector, Dimensions & Units
 
-Every simulation uses a uniform 4-component state vector
+Parker transport uses a 4-component state vector, while Focused Transport
+(`model = FocusedTransport()`) adds the pitch-angle cosine ``\mu \in [-1, 1]`` as a
+5th component:
 
 ```math
-\mathbf{u} = \bigl(x,\; y,\; z,\; \ln p\bigr),
+\mathbf{u}_{\text{Parker}} = \bigl(x_1,\; x_2,\; x_3,\; \ln p\bigr),
+\qquad
+\mathbf{u}_{\text{Focused}} = \bigl(x_1,\; x_2,\; x_3,\; \ln p,\; \mu\bigr),
 ```
 
-constructed with [`make_state`](@ref) and inspected with [`get_position`](@ref),
-[`get_momentum`](@ref), and [`get_energy`](@ref):
+where ``(x_1, x_2, x_3)`` is ``(x, y, z)`` in `CartesianCoordinates()` (default) or
+``(r, \theta, \phi)`` in `SphericalCoordinates()`. States are constructed with
+[`make_state`](@ref) and inspected with [`get_position`](@ref), [`get_momentum`](@ref),
+[`get_energy`](@ref), and [`get_pitch_angle`](@ref):
 
 ```jldoctest
 julia> using ParticleTransport, StaticArrays
@@ -26,10 +32,12 @@ julia> get_position(u0), get_momentum(u0)
 
 - **Spatial dimensionality (`dims = 1, 2, 3`)**: Passed to [`prepare`](@ref). Inactive
   spatial coordinates are masked to zero in both drift and diffusion, so 1D, 2D, and 3D
-  problems share identical kernels and diagnostics.
-- **Out-of-place vs. in-place**: Passing an `SVector{4}` to [`TransportProblem`](@ref)
-  builds an allocation-free out-of-place `SDEProblem{false}` (recommended for CPU threads
-  and GPU kernels). Passing a mutable `Vector` builds an in-place `SDEProblem{true}`.
+  problems share identical kernels and diagnostics. Set `track_3rd_dim = true` with
+  `dims = 2` to integrate out-of-plane motion along ``x_3``.
+- **Out-of-place vs. in-place**: Passing an `SVector{4}` or `SVector{5}` to
+  [`TransportProblem`](@ref) builds an allocation-free out-of-place `SDEProblem{false}`
+  (recommended for CPU threads and GPU kernels). Passing a mutable `Vector` builds an
+  in-place `SDEProblem{true}`.
 - **SI vs. dimensionless units**: By default `prepare` uses SI constants for `species = Proton`
   (`q = Proton.q`, `m = Proton.m`, `c = C_SI`). For dimensionless benchmarks, pass `q`, `m`,
   and `c` explicitly (use `c = Inf` for non-relativistic kinematics ``v = p / m``).
@@ -94,6 +102,9 @@ by how initial conditions ``(\mathbf{x}_0, p_0, t_0)`` are sampled across the en
   ```
   As ``T`` exceeds the relevant acceleration or escape timescale, the distribution at
   ``t = T`` converges to the exact steady-state solution of Parker's transport equation.
+  For structured spatial, momentum, pitch-angle, and time-window sampling, bundle samplers
+  into an [`InjectionSource`](@ref) and pass [`injection_prob_func`](@ref) to
+  `EnsembleProblem`.
 
 ## Particle Splitting for Power-Law Tails
 
@@ -116,14 +127,16 @@ configured by [`SplitRule`](@ref):
 
 ## Boundary Conditions & Streaming Diagnostics
 
-- **Spatial & momentum callbacks**: Pass [`TerminateOutside`](@ref) (absorbing / free-escape
-  boundary), [`PeriodicBoundary`](@ref), [`ReflectingBoundary`](@ref), or
-  [`MomentumBounds`](@ref) via the standard SciML `callback` keyword (combining multiple
-  callbacks with `CallbackSet`).
-- **Standard diagnostics**: [`momentum_spectrum`](@ref) and [`spatial_density`](@ref) accept
-  an `EnsembleSolution`, a [`SplittingResult`](@ref), or a raw vector of states.
+- **Spatial, momentum & pitch-angle callbacks**: Pass [`TerminateOutside`](@ref) (absorbing
+  / free-escape boundary), [`PeriodicBoundary`](@ref), [`ReflectingBoundary`](@ref),
+  [`MomentumBounds`](@ref), or [`PitchAngleBounds`](@ref) via the standard SciML `callback`
+  keyword (combining multiple callbacks with `CallbackSet`).
+- **Standard diagnostics**: [`momentum_spectrum`](@ref), [`spatial_density`](@ref),
+  [`local_distribution`](@ref), and [`escaped_spectra`](@ref) accept an `EnsembleSolution`,
+  a [`SplittingResult`](@ref), or a raw vector of states.
 - **``O(1)``-memory streaming**: For very large ensembles (``N \gtrsim 10^5``), use
-  [`streaming_spectrum_ensemble`](@ref) together with [`spectrum_from_counts`](@ref) to
+  [`streaming_spectrum_ensemble`](@ref) together with [`spectrum_from_counts`](@ref),
+  [`streaming_distribution_ensemble`](@ref), or [`streaming_escaped_ensemble`](@ref) to
   accumulate weighted histogram counts on the fly without storing individual trajectories.
 
 ## ParticleTransport.jl vs. TestParticle.jl
@@ -134,10 +147,10 @@ field interpolation, but target complementary physical regimes:
 
 | Aspect | `TestParticle.jl` | `ParticleTransport.jl` |
 | :--- | :--- | :--- |
-| **Governing equation** | Lorentz ODE ``\dot{\mathbf{p}} = q(\mathbf{E} + \mathbf{v}\times\mathbf{B})`` or Guiding-Center ODE | Parker's transport PDE via forward-in-time Itô SDE in ``(\mathbf{x}, \ln p)`` |
-| **Scale regime** | Kinetic / microscopic (``r_g \sim L`` or ``\lambda \gtrsim L``) | Macroscopic / diffusive (``r_g \ll \lambda \ll L``) |
-| **Pitch-angle distribution** | Arbitrary, anisotropic, gyrophase-resolved | Near-isotropic in the local plasma frame |
-| **Wave–particle scattering** | Explicit turbulent ``\delta\mathbf{B}(\mathbf{x}, t)`` fields | Parameterized via ``\kappa_\parallel, \kappa_\perp, D_{pp}`` |
+| **Governing equation** | Lorentz ODE ``\dot{\mathbf{p}} = q(\mathbf{E} + \mathbf{v}\times\mathbf{B})`` or Guiding-Center ODE | Parker or Focused transport PDE via forward-in-time Itô SDE in ``(\mathbf{x}, \ln p[, \mu])`` |
+| **Scale regime** | Kinetic / microscopic (``r_g \sim L`` or ``\lambda \gtrsim L``) | Mesoscopic / macroscopic (``r_g \ll L``; diffusive ``\lambda \ll L`` for Parker, arbitrary ``\lambda`` for Focused) |
+| **Pitch-angle distribution** | Arbitrary, anisotropic, gyrophase-resolved | Near-isotropic (Parker) or pitch-angle-resolved ``\mu`` (Focused), gyrophase-averaged |
+| **Wave–particle scattering** | Explicit turbulent ``\delta\mathbf{B}(\mathbf{x}, t)`` fields | Parameterized via ``\kappa_\parallel, \kappa_\perp, D_{pp}, D_{\mu\mu}`` |
 | **Time step** | Must resolve gyroperiod ``\Omega_c^{-1}`` | Resolves macroscopic flow/diffusion scales ``\gg \Omega_c^{-1}`` |
 | **Best for** | Magnetospheric access, shock microphysics, measuring ``\kappa_\parallel, \kappa_\perp`` from turbulence | Diffusive shock acceleration, solar modulation, stochastic acceleration, global MHD cosmic-ray transport |
 

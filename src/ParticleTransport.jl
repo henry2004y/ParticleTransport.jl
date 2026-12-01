@@ -7,7 +7,7 @@ using FastInterpolations: constant_interp, linear_interp, cardinal_interp,
 import ForwardDiff
 import Adapt
 using StaticArrays: SVector, SMatrix, SA
-using Random: AbstractRNG, default_rng, randn
+using Random: AbstractRNG, default_rng
 using SciMLBase: SDEProblem, EnsembleProblem, EnsembleContext, EnsembleThreads,
     EnsembleSerial, EnsembleDistributed, EnsembleSplitThreads, EnsembleSolution,
     DiscreteCallback, CallbackSet, terminate!, remake, solve

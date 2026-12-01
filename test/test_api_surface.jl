@@ -33,27 +33,33 @@ using StaticArrays: SA
             :LocalDistribution, :local_distribution, :streaming_distribution_ensemble,
             :make_state, :get_position, :get_momentum, :get_energy, :get_pitch_angle,
             :momentum2velocity, :momentum2energy, :energy2momentum,
+            :EnsembleProblem, :EnsembleSerial, :EnsembleThreads, :EnsembleDistributed,
+            :EnsembleSplitThreads, :remake, :DiscreteCallback, :CallbackSet,
         )
         @test isdefined(ParticleTransport, sym)
         @test Base.isexported(ParticleTransport, sym)
     end
 
     for sym in (
-            :AbstractField, :AbstractSpatialDiffusion, :AbstractMomentumDiffusion,
-            :AbstractPitchAngleDiffusion, :AbstractTransportModel,
-            :AbstractCoordinateSystem, :AbstractAccelerationRegion,
+            :AbstractField, :AbstractFieldInterpolator,
+            :AbstractSpatialDiffusion, :AbstractMomentumDiffusion,
+            :AbstractPitchAngleDiffusion,
+            :AbstractTransportModel, :AbstractCoordinateSystem, :AbstractAccelerationRegion,
             :AbstractTransportParams, :TransportParams, :FocusedTransportParams,
             :AbstractMomentumSampler, :AbstractSpatialSampler,
             :Field, :ZeroField,
-            :jacobian, :divergence, :curl_b_over_b2,
+            :FieldInterpolator1D, :FieldInterpolator2D, :FieldInterpolator3D,
+            :is_time_dependent, :jacobian, :divergence, :curl_b_over_b2,
             :spherical_divergence, :spherical_curl, :spherical_curl_b_over_b2,
             :spherical_diffusion_sqrt, :spherical_diffusion_drift,
-            :diffusion_tensor, :diffusion_sqrt, :div_diffusion_tensor,
+            :diffusion_coefficients, :diffusion_tensor, :diffusion_sqrt,
+            :div_diffusion_tensor,
             :perp_diffusion_sqrt, :div_perp_diffusion_tensor,
             :momentum_diffusion_terms, :pitch_angle_diffusion_terms,
             :magnetic_drift, :focused_magnetic_drift, :in_acceleration_region,
             :spatial_dims, :coordinate_system, :has_drift, :tracks_3rd_dim,
-            :sample_momentum, :sample_position,
+            :sample_momentum, :sample_position, :c, :eV,
+            :FillExtrap, :ClampExtrap, :WrapExtrap, :PeriodicBC,
         )
         @test isdefined(ParticleTransport, sym)
         @test Base.ispublic(ParticleTransport, sym)

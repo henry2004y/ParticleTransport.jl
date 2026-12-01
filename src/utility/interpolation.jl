@@ -1,5 +1,11 @@
 # Gridded field interpolation powered by FastInterpolations.jl.
 
+"""
+    FieldInterpolator3D{T} <: AbstractFieldInterpolator
+
+Static 3D gridded vector-field interpolator backed by `FastInterpolations.jl`.
+Construct with [`build_interpolator`](@ref).
+"""
 struct FieldInterpolator3D{T} <: AbstractFieldInterpolator
     itp::T
 end
@@ -42,6 +48,12 @@ end
 
 Adapt.adapt_structure(to, fi::FieldInterpolator3D) = FieldInterpolator3D(Adapt.adapt(to, fi.itp))
 
+"""
+    FieldInterpolator2D{T} <: AbstractFieldInterpolator
+
+Static 2D gridded vector-field interpolator in `(x, y)` backed by `FastInterpolations.jl`.
+Construct with [`build_interpolator`](@ref).
+"""
 struct FieldInterpolator2D{T} <: AbstractFieldInterpolator
     itp::T
 end
@@ -74,6 +86,12 @@ end
 
 Adapt.adapt_structure(to, fi::FieldInterpolator2D) = FieldInterpolator2D(Adapt.adapt(to, fi.itp))
 
+"""
+    FieldInterpolator1D{T} <: AbstractFieldInterpolator
+
+Static 1D gridded vector-field interpolator along coordinate axis `dir` backed by
+`FastInterpolations.jl`. Construct with [`build_interpolator`](@ref).
+"""
 struct FieldInterpolator1D{T} <: AbstractFieldInterpolator
     itp::T
     dir::Int

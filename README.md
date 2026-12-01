@@ -1,6 +1,20 @@
 # ParticleTransport.jl
 
+[![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://henry2004y.github.io/ParticleTransport.jl/stable/)
+[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://henry2004y.github.io/ParticleTransport.jl/dev/)
+[![CI](https://github.com/henry2004y/ParticleTransport.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/henry2004y/ParticleTransport.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/henry2004y/ParticleTransport.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/henry2004y/ParticleTransport.jl)
+[![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
+[![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
+
 Stochastic differential equation (SDE) solver for energetic particle transport and acceleration in magnetized plasmas, inspired by [`xiaocanli/stochastic-parker`](https://github.com/xiaocanli/stochastic-parker) (GPAT) and designed to complement [`TestParticle.jl`](https://github.com/JuliaSpacePhysics/TestParticle.jl) within the SciML (`StochasticDiffEq.jl`) ecosystem.
+
+## Installation
+
+```julia
+using Pkg
+Pkg.add("ParticleTransport")
+```
 
 ## Features
 
@@ -16,7 +30,7 @@ Stochastic differential equation (SDE) solver for energetic particle transport a
 ```julia
 using ParticleTransport, StochasticDiffEq, StaticArrays
 
-# 1D diffusive shock profile u(x) = -tanh(x / L) + 2
+# 1D diffusive shock profile u(x) = 1.5 - 0.5 * tanh(x / L)
 u(x) = SA[1.5 - 0.5 * tanh(x[1] / 0.1), 0.0, 0.0]
 B(x) = SA[1.0, 0.0, 0.0]
 
@@ -25,3 +39,5 @@ u0 = SA[0.0, 0.0, 0.0, log(1.0)]
 prob = TransportProblem(u0, (0.0, 10.0), param)
 sol = solve(prob, EM(); dt = 1.0e-3)
 ```
+
+See the [documentation](https://henry2004y.github.io/ParticleTransport.jl/stable/) for derivations, analytical benchmarks, `TestParticle.jl` comparisons, and the full API reference.
